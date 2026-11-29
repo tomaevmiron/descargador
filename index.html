@@ -74,6 +74,15 @@
   .job.error .estado { color: var(--bad); }
   .job.error .pista i { background: var(--bad); width: 100% !important; }
   .job a { color: var(--ok); }
+  .job .der { display: flex; align-items: center; gap: 10px; flex: none; }
+  .job .cancelar {
+    padding: 4px 10px; font-size: 13px; cursor: pointer; color: var(--text);
+    background: transparent; border: 1px solid var(--line); border-radius: 5px;
+  }
+  .job .cancelar:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
+  .job .cancelar:disabled { opacity: .5; cursor: default; }
+  .job.cancelled { opacity: .6; }
+  .job.cancelled .pista i { background: var(--muted); }
   .vacio { color: var(--muted); font-size: 14px; }
 </style>
 </head>
@@ -194,7 +203,8 @@ async function empezar(fmt) {
   if (lista.querySelector(".vacio")) lista.innerHTML = "";
   const el = document.createElement("div");
   el.className = "job";
-  el.innerHTML = `<div class="fila"><div class="nombre"><span class="etq">${fmt.toUpperCase()}</span><span class="tt"></span></div><div class="pc"></div></div>
+  el.innerHTML = `<div class="fila"><div class="nombre"><span class="etq">${fmt.toUpperCase()}</span><span class="tt"></span></div>
+    <div class="der"><div class="pc"></div><button class="cancelar" type="button" disabled>Cancelar</button></div></div>
     <div class="estado">Empezando…</div><div class="pista"><i></i></div>`;
   el.querySelector(".tt").textContent = info && info.title ? info.title : url;
   lista.prepend(el);
@@ -202,21 +212,34 @@ async function empezar(fmt) {
     const r = await fetch("/api/start", { method: "POST", headers: H, body: JSON.stringify({ url, fmt }) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error);
+    const bc = el.querySelector(".cancelar");
+    bc.disabled = false;
+    bc.onclick = async () => {
+      bc.disabled = true; bc.textContent = "Cancelando…";
+      try { await fetch("/api/cancel/" + j.id, { method: "POST", headers: H, body: "{}" }); } catch {}
+    };
     seguir(j.id, el);
   } catch (e) { fallo(el, e.message || "No se pudo empezar."); }
 }
-function fallo(el, msg) { el.classList.add("error"); el.querySelector(".estado").textContent = msg; el.querySelector(".pc").textContent = ""; }
+function sinBoton(el) { const b = el.querySelector(".cancelar"); if (b) b.remove(); }
+function fallo(el, msg) { sinBoton(el); el.classList.add("error"); el.querySelector(".estado").textContent = msg; el.querySelector(".pc").textContent = ""; }
 
 async function seguir(id, el) {
   try {
     const r = await fetch("/api/job/" + id, { cache: "no-store" });
     const j = await r.json();
     if (j.state === "error") return fallo(el, j.stage);
+    if (j.state === "cancelled") {
+      sinBoton(el); el.classList.add("cancelled");
+      el.querySelector(".estado").textContent = "Cancelada";
+      el.querySelector(".pc").textContent = "";
+      return;
+    }
     el.querySelector(".pista i").style.width = (j.progress || 0) + "%";
     el.querySelector(".pc").textContent = Math.floor(j.progress || 0) + "%";
     el.querySelector(".estado").textContent = j.stage || "";
     if (j.state === "done") {
-      el.classList.add("done");
+      sinBoton(el); el.classList.add("done");
       el.querySelector(".pc").textContent = mb(j.size);
       const est = el.querySelector(".estado");
       est.textContent = `Guardado en Descargas · ${j.name} · ${j.mode} `;

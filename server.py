@@ -23,8 +23,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import yt_dlp
 
 HOST, PORT = "127.0.0.1", 8765
+if "--port" in sys.argv:          # para pruebas: python server.py --port 8766
+    PORT = int(sys.argv[sys.argv.index("--port") + 1])
 BASE = os.path.dirname(os.path.abspath(__file__))
-TEMP = os.path.join(BASE, "_temp")
+TEMP = os.path.join(BASE, "_temp", str(PORT))   # una carpeta por copia abierta
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
 
@@ -83,6 +85,17 @@ VIDEO = {
 # ---------------------------------------------------------------- trabajos
 JOBS = {}
 LOCK = threading.Lock()
+CANCEL = set()   # trabajos que el usuario ha cancelado
+PROCS = {}       # ffmpeg en marcha por trabajo
+
+
+class Cancelado(Exception):
+    pass
+
+
+def check_cancel(jid):
+    if jid in CANCEL:
+        raise Cancelado()
 
 
 def set_job(jid, **kw):
@@ -125,8 +138,10 @@ def probe(path):
 
 def run_ffmpeg(jid, args, duration, label):
     cmd = [FFMPEG, "-hide_banner", "-y", "-nostats", "-progress", "pipe:1"] + args
+    check_cancel(jid)
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          encoding="utf-8", errors="replace")
+    PROCS[jid] = p
     err = []
     t = threading.Thread(target=lambda: err.extend(p.stderr.readlines()), daemon=True)
     t.start()
@@ -139,6 +154,8 @@ def run_ffmpeg(jid, args, duration, label):
                 pass
     p.wait()
     t.join(timeout=2)
+    PROCS.pop(jid, None)
+    check_cancel(jid)
     if p.returncode != 0:
         raise RuntimeError("ffmpeg: " + "".join(err[-6:]).strip()[-400:])
 
@@ -149,6 +166,7 @@ def worker(jid, url, fmt):
     is_audio = fmt in AUDIO
     try:
         def hook(h):
+            check_cancel(jid)
             if h.get("status") == "downloading":
                 tot = h.get("total_bytes") or h.get("total_bytes_estimate") or 0
                 done = h.get("downloaded_bytes") or 0
@@ -163,9 +181,11 @@ def worker(jid, url, fmt):
             "outtmpl": os.path.join(d, "src.%(ext)s"),
             "merge_output_format": "mkv",
             "progress_hooks": [hook],
+            "postprocessor_hooks": [lambda h: check_cancel(jid)],
         })
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)
+        check_cancel(jid)
         if info.get("_type") == "playlist":
             raise RuntimeError("Es una lista: pega el enlace de un solo vídeo.")
         src = next((f for f in glob.glob(os.path.join(d, "src.*")) if not f.endswith(".part")), None)
@@ -211,10 +231,37 @@ def worker(jid, url, fmt):
         set_job(jid, state="done", progress=100, stage="Listo", file=out,
                 name=os.path.basename(out), size=size, mode=mode)
     except Exception as e:  # noqa: BLE001
-        msg = str(e)
-        msg = re.sub(r"\x1b\[[0-9;]*m", "", msg).replace("ERROR: ", "")
-        set_job(jid, state="error", stage=msg[:500])
+        if jid in CANCEL:
+            set_job(jid, state="cancelled", stage="Cancelada")
+        else:
+            msg = str(e)
+            msg = re.sub(r"\x1b\[[0-9;]*m", "", msg).replace("ERROR: ", "")
+            set_job(jid, state="error", stage=msg[:500])
+        borrar(d)
+    finally:
+        PROCS.pop(jid, None)
+
+
+def borrar(d):
+    # en Windows un archivo recién cerrado puede tardar un momento en soltarse
+    for _ in range(10):
         shutil.rmtree(d, ignore_errors=True)
+        if not os.path.exists(d):
+            return
+        time.sleep(0.5)
+
+
+def cancelar(jid):
+    with LOCK:
+        j = JOBS.get(jid)
+        if not j or j.get("state") != "running":
+            return False
+        CANCEL.add(jid)
+        j["stage"] = "Cancelando…"
+    p = PROCS.get(jid)
+    if p and p.poll() is None:
+        p.kill()
+    return True
 
 
 def get_info(url):
@@ -295,6 +342,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self._ok_host() or self.headers.get("X-Descargador") != "1":
             return self._json(403, {"error": "no permitido"})
         path = urllib.parse.urlparse(self.path).path
+        m = re.fullmatch(r"/api/cancel/([0-9a-f]{32})", path)
+        if m:
+            return self._json(200, {"ok": cancelar(m.group(1))})
         try:
             data = self._body()
         except ValueError:
