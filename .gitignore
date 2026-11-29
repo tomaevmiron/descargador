@@ -1,0 +1,10 @@
+_temp/
+__pycache__/
+*.mp3
+*.mp4
+*.mkv
+*.webm
+*.wav
+*.flac
+*.m4a
+.claude/

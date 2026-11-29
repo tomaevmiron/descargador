@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Descargador</title>
+<style>
+  :root {
+    --bg: #121417;
+    --panel: #1b1e23;
+    --line: #2a2e35;
+    --text: #eceef1;
+    --muted: #8b929c;
+    --accent: #ffb000;
+    --ok: #4fd18b;
+    --bad: #ff5d5d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: .02em; }
+  .sub { color: var(--muted); margin: 0 0 22px; font-size: 14px; }
+
+  .barra { display: flex; gap: 8px; }
+  .barra input {
+    flex: 1; min-width: 0; padding: 14px 14px; font-size: 16px; color: var(--text);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px; outline: none;
+  }
+  .barra input:focus { border-color: var(--accent); }
+  .barra button {
+    padding: 0 18px; font-size: 15px; font-weight: 600; cursor: pointer;
+    background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  }
+  .barra button:hover { border-color: var(--muted); }
+
+  .aviso { margin: 14px 0 0; padding: 12px 14px; border-radius: 6px; font-size: 14px; display: none; }
+  .aviso.error { display: block; background: #2a1618; border: 1px solid #5a2a2e; color: #ffc9c9; }
+  .aviso.info { display: block; background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
+
+  .ficha { display: none; gap: 14px; margin-top: 16px; padding: 12px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px; align-items: center; }
+  .ficha.on { display: flex; }
+  .ficha img { width: 132px; aspect-ratio: 16/9; object-fit: cover; border-radius: 4px; background: #000; flex: none; }
+  .ficha .t { font-weight: 600; }
+  .ficha .m { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .ficha .q { color: var(--accent); font-size: 13px; margin-top: 4px; font-weight: 600; }
+
+  h2 { font-size: 13px; letter-spacing: .14em; color: var(--muted); margin: 28px 0 10px; font-weight: 700; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .fmt {
+    text-align: left; padding: 12px 14px; cursor: pointer; color: var(--text);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    transition: border-color .12s, transform .12s;
+  }
+  .fmt b { display: block; font-size: 18px; letter-spacing: .04em; }
+  .fmt span { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .fmt:hover:not(:disabled) { border-color: var(--accent); transform: translateY(-1px); }
+  .fmt:disabled { opacity: .35; cursor: not-allowed; }
+
+  .nota { color: var(--muted); font-size: 13px; margin-top: 12px; }
+
+  .lista { display: flex; flex-direction: column; gap: 8px; }
+  .job { padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .job .fila { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+  .job .nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .job .etq { font-weight: 700; color: var(--accent); margin-right: 6px; }
+  .job .estado { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .job .pista { height: 4px; background: var(--line); border-radius: 2px; margin-top: 8px; overflow: hidden; }
+  .job .pista i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .job.done .pista i { background: var(--ok); }
+  .job.error .estado { color: var(--bad); }
+  .job.error .pista i { background: var(--bad); width: 100% !important; }
+  .job a { color: var(--ok); }
+  .vacio { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Descargador</h1>
+  <p class="sub">Pega un enlace (YouTube, TikTok, Instagram, X, Vimeo, SoundCloud…) y elige el formato.</p>
+
+  <div class="barra">
+    <input id="url" type="url" placeholder="https://…" autocomplete="off" spellcheck="false">
+    <button id="pegar" type="button">Pegar</button>
+  </div>
+  <div id="aviso" class="aviso"></div>
+
+  <div id="ficha" class="ficha">
+    <img id="thumb" alt="">
+    <div>
+      <div class="t" id="titulo"></div>
+      <div class="m" id="meta"></div>
+      <div class="q" id="calidad"></div>
+    </div>
+  </div>
+
+  <h2>AUDIO</h2>
+  <div class="grid" id="audio"></div>
+
+  <h2>VÍDEO</h2>
+  <div class="grid" id="video"></div>
+
+  <p class="nota">Siempre se baja la máxima calidad que ofrece la web. Si el formato admite el archivo original, se copia sin tocarlo; si no, se convierte con la calidad más alta.</p>
+
+  <h2>DESCARGAS</h2>
+  <div class="lista" id="lista"><div class="vacio">Todavía nada.</div></div>
+</main>
+
+<script>
+const AUDIO = [
+  ["mp3", "320 kbps"], ["wav", "Sin pérdida · 24 bit"], ["flac", "Sin pérdida · comprimido"],
+  ["m4a", "AAC · Apple"], ["aac", "AAC puro"], ["opus", "Opus"], ["ogg", "Vorbis"],
+  ["aiff", "Sin pérdida · Apple"], ["alac", "Sin pérdida · .m4a"], ["wma", "Windows"],
+];
+const VIDEO = [
+  ["mp4", "El más compatible"], ["mkv", "Original intacto"], ["webm", "Web · VP9"],
+  ["mov", "Apple · edición"], ["avi", "Formato antiguo"],
+];
+const $ = (id) => document.getElementById(id);
+const H = { "Content-Type": "application/json", "X-Descargador": "1" };
+let info = null, servidor = false, pedido = 0;
+
+function pinta(cont, lista, tipo) {
+  for (const [f, d] of lista) {
+    const b = document.createElement("button");
+    b.className = "fmt"; b.dataset.fmt = f; b.dataset.tipo = tipo; b.disabled = true;
+    b.innerHTML = `<b>${f.toUpperCase()}</b><span>${d}</span>`;
+    b.onclick = () => empezar(f);
+    cont.appendChild(b);
+  }
+}
+pinta($("audio"), AUDIO, "audio");
+pinta($("video"), VIDEO, "video");
+
+function aviso(txt, clase) {
+  const a = $("aviso"); a.className = "aviso" + (txt ? " " + clase : ""); a.textContent = txt || "";
+}
+function botones() {
+  const url = $("url").value.trim();
+  document.querySelectorAll(".fmt").forEach((b) => {
+    let ok = servidor && /^https?:\/\//.test(url) && info !== false;
+    if (ok && info && b.dataset.tipo === "video" && !info.has_video) ok = false;
+    if (ok && info && b.dataset.tipo === "audio" && !info.has_audio) ok = false;
+    b.disabled = !ok;
+  });
+}
+const dur = (s) => !s ? "" : (s >= 3600 ? Math.floor(s / 3600) + ":" : "") +
+  String(Math.floor(s % 3600 / 60)).padStart(s >= 3600 ? 2 : 1, "0") + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+const mb = (n) => n > 1e9 ? (n / 1e9).toFixed(2) + " GB" : (n / 1e6).toFixed(1) + " MB";
+
+async function analizar() {
+  const url = $("url").value.trim();
+  const n = ++pedido;
+  info = null; $("ficha").classList.remove("on"); botones();
+  if (!url) { aviso(""); return; }
+  if (!/^https?:\/\//.test(url)) { aviso("Pega un enlace que empiece por http:// o https://", "error"); return; }
+  if (!servidor) return;
+  aviso("Leyendo el enlace…", "info");
+  try {
+    const r = await fetch("/api/info", { method: "POST", headers: H, body: JSON.stringify({ url }) });
+    const j = await r.json();
+    if (n !== pedido) return;
+    if (!r.ok) { info = false; aviso(j.error || "No se pudo leer el enlace.", "error"); botones(); return; }
+    info = j; aviso("");
+    $("thumb").src = j.thumbnail || ""; $("thumb").style.display = j.thumbnail ? "" : "none";
+    $("titulo").textContent = j.title || "(sin título)";
+    $("meta").textContent = [j.uploader, j.site, dur(j.duration)].filter(Boolean).join(" · ");
+    const q = [];
+    if (j.max_height) q.push(`Vídeo hasta ${j.max_height}p${j.max_fps ? " " + Math.round(j.max_fps) + " fps" : ""}`);
+    if (j.audio_kbps) q.push(`audio ~${j.audio_kbps} kbps`);
+    if (!j.has_video) q.push("solo audio");
+    $("calidad").textContent = q.join(" · ");
+    $("ficha").classList.add("on");
+  } catch (e) {
+    if (n === pedido) { info = false; aviso("No responde el programa. ¿Sigue abierta la ventana de INICIAR.bat?", "error"); }
+  }
+  botones();
+}
+
+let espera;
+$("url").addEventListener("input", () => { clearTimeout(espera); espera = setTimeout(analizar, 500); botones(); });
+$("url").addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(espera); analizar(); } });
+$("pegar").onclick = async () => {
+  try { $("url").value = (await navigator.clipboard.readText()).trim(); analizar(); }
+  catch { $("url").focus(); aviso("Pega el enlace con Ctrl+V.", "info"); }
+};
+
+async function empezar(fmt) {
+  const url = $("url").value.trim();
+  const lista = $("lista");
+  if (lista.querySelector(".vacio")) lista.innerHTML = "";
+  const el = document.createElement("div");
+  el.className = "job";
+  el.innerHTML = `<div class="fila"><div class="nombre"><span class="etq">${fmt.toUpperCase()}</span><span class="tt"></span></div><div class="pc"></div></div>
+    <div class="estado">Empezando…</div><div class="pista"><i></i></div>`;
+  el.querySelector(".tt").textContent = info && info.title ? info.title : url;
+  lista.prepend(el);
+  try {
+    const r = await fetch("/api/start", { method: "POST", headers: H, body: JSON.stringify({ url, fmt }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    seguir(j.id, el);
+  } catch (e) { fallo(el, e.message || "No se pudo empezar."); }
+}
+function fallo(el, msg) { el.classList.add("error"); el.querySelector(".estado").textContent = msg; el.querySelector(".pc").textContent = ""; }
+
+async function seguir(id, el) {
+  try {
+    const r = await fetch("/api/job/" + id, { cache: "no-store" });
+    const j = await r.json();
+    if (j.state === "error") return fallo(el, j.stage);
+    el.querySelector(".pista i").style.width = (j.progress || 0) + "%";
+    el.querySelector(".pc").textContent = Math.floor(j.progress || 0) + "%";
+    el.querySelector(".estado").textContent = j.stage || "";
+    if (j.state === "done") {
+      el.classList.add("done");
+      el.querySelector(".pc").textContent = mb(j.size);
+      const est = el.querySelector(".estado");
+      est.textContent = `Guardado en Descargas · ${j.name} · ${j.mode} `;
+      const a = document.createElement("a");
+      a.href = "/api/file/" + id; a.download = j.name; a.textContent = "";
+      document.body.appendChild(a); a.click(); a.remove();
+      return;
+    }
+    setTimeout(() => seguir(id, el), 700);
+  } catch { setTimeout(() => seguir(id, el), 1500); }
+}
+
+(async () => {
+  try {
+    const r = await fetch("/api/ping", { cache: "no-store" });
+    servidor = r.ok && (await r.json()).ok;
+  } catch { servidor = false; }
+  if (!servidor) aviso("El programa no está en marcha. Abre la carpeta «descargador» y haz doble clic en INICIAR.bat; se abrirá esta página lista para usar.", "error");
+  botones();
+  $("url").focus();
+})();
+</script>
+</body>
+</html>
