@@ -406,12 +406,12 @@ def main():
         srv = ThreadingHTTPServer((HOST, PORT), Handler)
     except OSError:
         print("Ya estaba abierto. Abriendo el navegador…")
-        webbrowser.open(url)
+        webbrowser.open(f"{url}?v={int(time.time())}")
         return
     print(f"Descargador en marcha: {url}")
     print("Deja esta ventana abierta mientras lo uses. Para cerrarlo, cierra la ventana.")
     if "--no-browser" not in sys.argv:
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.8, lambda: webbrowser.open(f"{url}?v={int(time.time())}")).start()
     srv.serve_forever()
 
 
